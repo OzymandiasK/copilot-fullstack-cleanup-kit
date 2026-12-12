@@ -1,0 +1,47 @@
+# Starter GitLab CI Quality & Dead-Code Ratchet
+# Merge the jobs below into your existing .gitlab-ci.yml (adjust paths/images to match your internal registry).
+
+stages:
+  - lint-and-deadcode
+  - test-and-contracts
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+# --- Backend & Airflow (Python) ---
+python-quality:
+  stage: lint-and-deadcode
+  image: python:3.12-slim # Replace with your internal corporate registry mirror if required
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - pip install ruff deptry vulture
+    - ruff check --select F401,F841,ARG,ERA,E,W,I backend/ airflow/
+    - deptry backend/
+    - vulture backend/ backend/vulture_whitelist.py --min-confidence 80
+
+python-tests-and-openapi:
+  stage: test-and-contracts
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - pip install -r backend/requirements.txt pytest syrupy openpyxl
+    - pytest backend/tests airflow/tests
+    # Uncomment once docs/contracts/openapi-baseline.json is committed and oasdiff is installed:
+    # - python -c "import json; from app.main import app; open('openapi-current.json','w').write(json.dumps(app.openapi()))"
+    # - oasdiff breaking docs/contracts/openapi-baseline.json openapi-current.json
+
+# --- Frontend (Vue 3 / TypeScript) ---
+frontend-quality:
+  stage: lint-and-deadcode
+  image: node:22-slim # Replace with your internal corporate registry mirror if required
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - cd frontend
+    - npm ci
+    - npx vue-tsc --noEmit
+    - npx eslint .
+    - npx knip --reporter compact
+    - npm run build
